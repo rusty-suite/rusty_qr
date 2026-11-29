@@ -245,7 +245,10 @@ fn profile_editor(
                 // ── Statut du téléchargement ──────────────────────────────────
                 if let Some((ok, msg)) = logo_dl_status.as_ref() {
                     ui.label("");
-                    if *ok {
+                    if logo_dl_rx.is_some() {
+                        // Téléchargement en cours : jaune, puis vert / rouge au résultat.
+                        ui.label(egui::RichText::new(msg).small().color(rusty_ui::tokens::WARNING));
+                    } else if *ok {
                         ui.label(egui::RichText::new(msg).small().color(egui::Color32::from_rgb(80,200,80)));
                     } else {
                         ui.label(egui::RichText::new(msg).small().color(egui::Color32::from_rgb(220,80,80)));
