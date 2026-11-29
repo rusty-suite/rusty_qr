@@ -8,6 +8,9 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Corrigé
+- Données préservées à la mise à jour : une bibliothèque (`library.json`) ou des profils de style (`profiles.json`) illisibles ne sont plus remplacés silencieusement par une liste vide ou les profils par défaut ; une copie `<nom>.bak-<date>` est conservée et un avertissement s'affiche. Une entrée invalide n'enlève plus les autres ; écritures atomiques.
+
 ## [0.6.0] - 2026-11-29
 
 ### Modifié

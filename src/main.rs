@@ -15,6 +15,7 @@ mod export;
 mod history;
 mod lang;
 mod qr;
+mod safe_io;
 mod style;
 mod template;
 mod theme;

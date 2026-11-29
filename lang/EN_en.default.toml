@@ -7,6 +7,8 @@ lang_name   = "English (EN)"
 title       = "RustyQR - QR Code Generator"
 author      = "rusty-suite"
 description = "Multi-format QR code generator\nwith style profiles and vector export."
+data_unreadable_title = "Data file unreadable"
+data_unreadable = "Some data could not be read and was kept untouched. A copy was saved: {files}"
 
 [nav]
 create        = "Create QR"

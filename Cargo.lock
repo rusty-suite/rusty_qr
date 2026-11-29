@@ -3178,6 +3178,7 @@ dependencies = [
  "rusty_ui",
  "serde",
  "serde_json",
+ "tempfile",
  "toml 0.8.23",
  "ureq",
  "winresource",
