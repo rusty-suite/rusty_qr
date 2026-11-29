@@ -103,13 +103,35 @@ fn profiles_path() -> std::path::PathBuf {
 }
 
 /// Saved profiles, or the default set named in the user language on first run.
-pub fn load_profiles(lang: &crate::lang::Lang) -> Vec<StyleProfile> {
+/// Renvoie aussi les copies `.bak-<date>` créées si le fichier est illisible : les profils par
+/// défaut ne doivent jamais écraser sans trace les profils de l'utilisateur.
+pub fn load_profiles(lang: &crate::lang::Lang) -> (Vec<StyleProfile>, Vec<std::path::PathBuf>) {
     let path = profiles_path();
-    if let Ok(data) = std::fs::read_to_string(&path) {
-        if let Ok(p) = serde_json::from_str::<Vec<StyleProfile>>(&data) {
-            if !p.is_empty() { return p; }
-        }
+    let (saved, backups) = read_profiles(&path);
+    if !saved.is_empty() {
+        return (saved, backups);
     }
+    (default_profiles(lang), backups)
+}
+
+/// Lit les profils enregistrés, un par un ; copie de sécurité si le fichier est (en partie) illisible.
+pub fn read_profiles(path: &std::path::Path) -> (Vec<StyleProfile>, Vec<std::path::PathBuf>) {
+    let Ok(data) = std::fs::read_to_string(path) else { return (Vec::new(), Vec::new()) };
+    let items = match serde_json::from_str::<Vec<serde_json::Value>>(&data) {
+        Ok(v) => v,
+        Err(_) => return (Vec::new(), crate::safe_io::backup_unreadable(path).into_iter().collect()),
+    };
+    let total = items.len();
+    let profiles: Vec<StyleProfile> = items.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect();
+    let backups = if profiles.len() < total {
+        crate::safe_io::backup_unreadable(path).into_iter().collect()
+    } else {
+        Vec::new()
+    };
+    (profiles, backups)
+}
+
+fn default_profiles(lang: &crate::lang::Lang) -> Vec<StyleProfile> {
     vec![
         StyleProfile::named(&lang.t("profiles.default_bw")),
         StyleProfile {
@@ -127,6 +149,37 @@ pub fn load_profiles(lang: &crate::lang::Lang) -> Vec<StyleProfile> {
 
 pub fn save_profiles(profiles: &[StyleProfile]) {
     if let Ok(json) = serde_json::to_string_pretty(profiles) {
-        let _ = std::fs::write(profiles_path(), json);
+        let _ = crate::safe_io::write_atomic(&profiles_path(), json.as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profils_minimaux_d_anciennes_versions_se_relisent() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("profiles.json");
+        // Seuls nom et couleurs : les champs ajoutés ensuite prennent leur valeur par défaut.
+        let full = serde_json::to_value(vec![StyleProfile::named("Perso")]).unwrap();
+        let mut v = full.clone();
+        let o = v[0].as_object_mut().unwrap();
+        o.retain(|k, _| k == "name" || k == "fg" || k == "bg");
+        std::fs::write(&p, v.to_string()).unwrap();
+        let (profiles, backups) = read_profiles(&p);
+        assert!(backups.is_empty());
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].name, "Perso");
+    }
+
+    #[test]
+    fn profils_illisibles_sont_copies() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("profiles.json");
+        std::fs::write(&p, "{pas une liste").unwrap();
+        let (profiles, backups) = read_profiles(&p);
+        assert!(profiles.is_empty());
+        assert_eq!(std::fs::read_to_string(&backups[0]).unwrap(), "{pas une liste");
     }
 }
