@@ -15,7 +15,7 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ### Corrigé
 - « Export en cours » n'est plus affiché deux fois ni en vert : état en cours en jaune, puis résultat final (export, téléchargement du logo et des thèmes).
-- Le logo d'en-tête passe au jaune pendant les exports, téléchargements et récupérations de thèmes, puis au vert ou au rouge.
+- Le logo d'en-tête passe au jaune pendant les exports, téléchargements et récupérations de thèmes, puis au vert ou au rouge. Le statut final vient du résultat des opérations, une même erreur répétée reste rouge.
 
 ## [0.5.0] - 2026-11-29
 

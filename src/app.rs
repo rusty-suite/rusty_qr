@@ -89,6 +89,8 @@ pub struct RustyQrApp {
     pub logo: Logo,
     /// Une opération de fond (export, téléchargement) était en cours à l'image précédente.
     had_bg_task: bool,
+    /// Résultat cumulé des opérations de fond depuis le dernier démarrage du logo.
+    bg_outcome: BgOutcome,
     pub toasts: ui_kit::Toasts,
     pub zones: ui_kit::Zones,
     pub show_language: bool,
@@ -166,6 +168,7 @@ impl RustyQrApp {
             update: None,
             update_rx: None,
             had_bg_task: false,
+            bg_outcome: BgOutcome::default(),
             manual_check: false,
             install_rx: None,
             args_rx,
@@ -213,7 +216,6 @@ impl eframe::App for RustyQrApp {
         self.zones.begin_frame(ctx);
         self.poll_kit(ctx);
         let now = ctx.input(|i| i.time);
-        let status_before = (self.card_export_status.clone(), self.logo_dl_status.clone(), self.remote_fetch_status.clone());
 
         // ── Poll logo URL download ────────────────────────────────────────────
         if let Some(rx) = &self.logo_dl_rx {
@@ -225,11 +227,13 @@ impl eframe::App for RustyQrApp {
                         if let Some(profile) = self.profiles.get_mut(self.selected_profile) {
                             profile.logo_path = p.clone();
                         }
+                        self.bg_outcome.record(true);
                         self.logo_dl_status = Some((true, format!("{}", self.lang.tf("status.image_loaded", &[("path", &p)]))));
                         self.profiles_dirty = true;
                         self.mark_qr_dirty();
                     }
                     Err(e) => {
+                        self.bg_outcome.record(false);
                         self.logo_dl_status = Some((false, format!("{e}")));
                     }
                 }
@@ -276,6 +280,7 @@ impl eframe::App for RustyQrApp {
                         (false, msg)
                     }
                 });
+                self.bg_outcome.record(self.remote_fetch_status.as_ref().map_or(true, |s| s.0));
                 self.remote_fetch_rx = None;
             }
         }
@@ -319,6 +324,7 @@ impl eframe::App for RustyQrApp {
                     }
                     Err(e) => (false, format!("{}", self.lang.tf("status.download_error", &[("error", &e)]))),
                 });
+                self.bg_outcome.record(self.remote_fetch_status.as_ref().map_or(true, |s| s.0));
                 self.remote_svg_dl = None;
             }
         }
@@ -327,6 +333,7 @@ impl eframe::App for RustyQrApp {
         if let Some(rx) = &self.card_export_rx {
             if let Ok(result) = rx.try_recv() {
                 self.card_export_rx = None;
+                self.bg_outcome.record(result.is_ok());
                 self.card_export_status = Some(match result {
                     Ok(msg)  => (true,  msg),
                     Err(msg) => (false, msg),
@@ -339,13 +346,11 @@ impl eframe::App for RustyQrApp {
             || self.remote_fetch_rx.is_some() || self.remote_svg_dl.is_some();
         if has_bg_task && !self.had_bg_task {
             self.logo.start(now);
+            self.bg_outcome = BgOutcome::default();
         } else if !has_bg_task && self.had_bg_task {
-            // Échec = un des messages de fin qui vient d'être posé est une erreur.
-            let after = (&self.card_export_status, &self.logo_dl_status, &self.remote_fetch_status);
-            let failed = [
-                (&status_before.0, after.0), (&status_before.1, after.1), (&status_before.2, after.2),
-            ].iter().any(|(b, a)| *b != *a && matches!(a, Some((false, _))));
-            self.logo.finish(!failed, now);
+            // Statut final déduit du résultat des opérations, pas des messages affichés.
+            let ok = self.bg_outcome.take_ok();
+            self.logo.finish(ok, now);
         }
         self.had_bg_task = has_bg_task;
         if has_bg_task {
@@ -680,5 +685,48 @@ impl RustyQrApp {
             let _ = tx.send(r);
         });
         self.install_rx = Some(rx);
+    }
+}
+
+/// Résultat cumulé des opérations de fond : un seul échec suffit à rendre le logo rouge.
+/// Logique pure, indépendante des messages affichés (une même erreur répétée compte à chaque fois).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BgOutcome {
+    failed: bool,
+}
+
+impl BgOutcome {
+    pub fn record(&mut self, ok: bool) {
+        self.failed |= !ok;
+    }
+
+    /// Statut final (vrai = vert) ; remet le compteur à zéro.
+    pub fn take_ok(&mut self) -> bool {
+        let ok = !self.failed;
+        *self = Self::default();
+        ok
+    }
+}
+
+#[cfg(test)]
+mod bg_outcome_tests {
+    use super::BgOutcome;
+
+    #[test]
+    fn ok_by_default_and_when_all_succeed() {
+        let mut o = BgOutcome::default();
+        o.record(true);
+        assert!(o.take_ok());
+    }
+
+    #[test]
+    fn one_failure_makes_it_fail_even_if_repeated_and_resets() {
+        let mut o = BgOutcome::default();
+        o.record(false);
+        o.record(true);
+        assert!(!o.take_ok());
+        o.record(false); // même erreur qu'avant : doit rester rouge
+        assert!(!o.take_ok());
+        assert!(o.take_ok());
     }
 }
