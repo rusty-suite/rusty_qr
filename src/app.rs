@@ -87,6 +87,8 @@ pub struct RustyQrApp {
     // ── Charte Rusty Suite (rusty_kit) ───────────────────────────────────────
     pub settings: Settings,
     pub logo: Logo,
+    /// Une opération de fond (export, téléchargement) était en cours à l'image précédente.
+    had_bg_task: bool,
     pub toasts: ui_kit::Toasts,
     pub zones: ui_kit::Zones,
     pub show_language: bool,
@@ -163,6 +165,7 @@ impl RustyQrApp {
             lang_rx: None,
             update: None,
             update_rx: None,
+            had_bg_task: false,
             manual_check: false,
             install_rx: None,
             args_rx,
@@ -209,6 +212,8 @@ impl eframe::App for RustyQrApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.zones.begin_frame(ctx);
         self.poll_kit(ctx);
+        let now = ctx.input(|i| i.time);
+        let status_before = (self.card_export_status.clone(), self.logo_dl_status.clone(), self.remote_fetch_status.clone());
 
         // ── Poll logo URL download ────────────────────────────────────────────
         if let Some(rx) = &self.logo_dl_rx {
@@ -327,6 +332,24 @@ impl eframe::App for RustyQrApp {
                     Err(msg) => (false, msg),
                 });
             }
+        }
+
+        // ── Logo d'en-tête : jaune pendant les opérations de fond, puis vert / rouge ──
+        let has_bg_task = self.card_export_rx.is_some() || self.logo_dl_rx.is_some()
+            || self.remote_fetch_rx.is_some() || self.remote_svg_dl.is_some();
+        if has_bg_task && !self.had_bg_task {
+            self.logo.start(now);
+        } else if !has_bg_task && self.had_bg_task {
+            // Échec = un des messages de fin qui vient d'être posé est une erreur.
+            let after = (&self.card_export_status, &self.logo_dl_status, &self.remote_fetch_status);
+            let failed = [
+                (&status_before.0, after.0), (&status_before.1, after.1), (&status_before.2, after.2),
+            ].iter().any(|(b, a)| *b != *a && matches!(a, Some((false, _))));
+            self.logo.finish(!failed, now);
+        }
+        self.had_bg_task = has_bg_task;
+        if has_bg_task {
+            ctx.request_repaint_after(std::time::Duration::from_millis(80));
         }
 
         // ── Template SVG preview (re-render when dirty) ──────────────────────

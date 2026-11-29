@@ -186,7 +186,8 @@ pub fn show(app: &mut RustyQrApp, ui: &mut Ui) {
 
         let exporting = app.card_export_rx.is_some();
         if exporting {
-            theme::hint(ui, &format!("{}", app.lang.t("status.exporting")));
+            // État « en cours » (jaune), une seule fois ; le résultat final le remplace.
+            theme::status_warn(ui, &format!("{}", app.lang.t("status.exporting")));
         } else {
             ui.horizontal(|ui| {
                 if ui.button("SVG").on_hover_text(app.lang.t("card.svg_hint")).clicked() {
@@ -367,9 +368,9 @@ fn show_template_selector(app: &mut RustyQrApp, ui: &mut Ui) -> bool {
     // ── Connectivity / remote status strip ───────────────────────────────
     if let Some((ok, msg)) = &app.remote_fetch_status {
         ui.add_space(2.0);
-        let fetching = app.remote_fetch_rx.is_some();
+        let fetching = app.remote_fetch_rx.is_some() || app.remote_svg_dl.is_some();
         if fetching {
-            theme::hint(ui, &format!("{msg}"));
+            theme::status_warn(ui, &format!("{msg}"));
         } else if *ok {
             ui.label(egui::RichText::new(msg).small()
                 .color(rusty_ui::tokens::SUCCESS));
@@ -663,7 +664,7 @@ fn export_card(app: &mut RustyQrApp, fmt: CardExportFmt) {
             let (orig_w, orig_h) = app.card.layout.canvas_px();
             let (tx, rx) = std::sync::mpsc::channel();
             app.card_export_rx    = Some(rx);
-            app.card_export_status = Some((true, format!("{}", app.lang.t("status.exporting"))));
+            app.card_export_status = None; // l'état « en cours » est affiché par le panneau d'export
 
             std::thread::spawn(move || {
                 const DPI_SCALE: f32 = 300.0 / 96.0; // 300 DPI output
