@@ -53,6 +53,7 @@ pub struct RustyQrApp {
 
     // ── À propos ─────────────────────────────────────────────────────────────
     pub show_about: bool,
+    pub show_settings: bool,
 
     // ── Thème SVG (concepteur de cartes) ─────────────────────────────────────
     /// 0 = aucun, 1..=BUILTIN.len() = intégré, BUILTIN.len()+1 = personnalisé, au-delà = distant
@@ -132,6 +133,7 @@ impl RustyQrApp {
             export_path: String::new(),
             export_status: None,
             show_about: false,
+            show_settings: false,
             logo_dl_rx: None,
             logo_dl_status: None,
             qr_rendered_image: None,
@@ -412,7 +414,8 @@ impl eframe::App for RustyQrApp {
             self.mark_qr_dirty();
         }
         match action {
-            ui_kit::ChromeAction::Settings | ui_kit::ChromeAction::About => self.show_about = true,
+            ui_kit::ChromeAction::Settings => self.show_settings = !self.show_settings,
+            ui_kit::ChromeAction::About => self.show_about = true,
             ui_kit::ChromeAction::Language => self.show_language = true,
             ui_kit::ChromeAction::Update => self.show_update = true,
             ui_kit::ChromeAction::None => {}
@@ -566,6 +569,22 @@ impl RustyQrApp {
             self.settings.common.language = stem;
             self.save_settings();
             self.reload_language(ctx);
+        }
+        // Fenêtre Paramètres : réglage commun de mise à jour, puis accès à À propos.
+        let (label, help, on, off) = (lang.t("kit.check_updates"), lang.t("kit.check_updates_help"), lang.t("kit.update_on"), lang.t("kit.update_off"));
+        let (about_label, title) = (lang.t("kit.about"), lang.t("kit.settings"));
+        let mut changed = false;
+        let mut open_about = false;
+        ui_kit::dialog(ctx, "settings", ui_kit::icons::GEAR, &title, &mut self.show_settings, |ui| {
+            changed = ui_kit::update_toggle_row(ui, &mut self.settings.common.check_updates, &label, &help, &on, &off);
+            ui.add_space(8.0);
+            open_about = ui_kit::button(ui, &about_label, ui_kit::ButtonKind::Secondary).clicked();
+        }, |_| {});
+        if changed {
+            self.save_settings();
+        }
+        if open_about {
+            self.show_about = true;
         }
         let info = ui_kit::AppInfo { name: "Rusty QR".into(), description: lang.t("app.description"), version: VERSION.into() };
         ui_kit::about_window(ctx, &mut self.show_about, &tr, &info, LICENSE, REPOSITORY, &lang.t("app.author"));

@@ -1644,6 +1644,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ico"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e3804960be0bb5e4edb1e1ad67afd321a9ecfd875c3e65c099468fd2717d7cae"
+dependencies = [
+ "byteorder",
+ "png 0.17.16",
+]
+
+[[package]]
 name = "icu_collections"
 version = "2.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3125,8 +3135,8 @@ checksum = "b39cdef0fa800fc44525c84ccb54a029961a8215f9619753635a9c0d2538d46d"
 
 [[package]]
 name = "rusty_core"
-version = "0.3.1"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.3.1#27bfc4d22f21a21897bbc9c771597dd0d4243896"
+version = "0.4.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.4.0#8ce754c3022f5992a6a8808ffbbfa320cdc049a3"
 dependencies = [
  "chrono",
  "dirs",
@@ -3142,21 +3152,23 @@ dependencies = [
 [[package]]
 name = "rusty_logo"
 version = "0.1.0"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.3.1#27bfc4d22f21a21897bbc9c771597dd0d4243896"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.4.0#8ce754c3022f5992a6a8808ffbbfa320cdc049a3"
 dependencies = [
  "egui",
 ]
 
 [[package]]
 name = "rusty_qr"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64",
  "chrono",
  "dirs",
  "eframe",
  "egui",
+ "ico",
  "image 0.24.9",
+ "image 0.25.10",
  "log",
  "printpdf",
  "qrcode",
@@ -3174,8 +3186,8 @@ dependencies = [
 
 [[package]]
 name = "rusty_ui"
-version = "0.3.1"
-source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.3.1#27bfc4d22f21a21897bbc9c771597dd0d4243896"
+version = "0.4.0"
+source = "git+https://github.com/rusty-suite/rusty_kit?tag=v0.4.0#8ce754c3022f5992a6a8808ffbbfa320cdc049a3"
 dependencies = [
  "egui",
  "egui-phosphor",

@@ -8,6 +8,18 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.5.0] - 2026-11-29
+
+### Ajouté
+- Nouvelle icône de l'application (fenêtre et exécutable Windows, `icon.ico` généré par `build.rs` depuis `assets/img/logo-app-*.png`).
+- Fenêtre Paramètres (rouage) avec le réglage « Rechercher les mises à jour » et l'accès à À propos.
+
+### Modifié
+- Kit Rusty Suite mis à jour en v0.4.0 (ancien logo dessiné dans `src/logo.rs` supprimé).
+
+### Corrigé
+- Après une mise à jour, la nouvelle version se relance correctement (rusty_kit v0.4.0).
+
 ## [0.4.0] - 2026-11-28
 
 ### Ajouté
