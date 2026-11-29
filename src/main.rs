@@ -14,7 +14,6 @@ mod card;
 mod export;
 mod history;
 mod lang;
-mod logo;
 mod qr;
 mod style;
 mod template;
@@ -54,7 +53,7 @@ fn main() -> eframe::Result<()> {
             .with_inner_size([1180.0, 560.0])
             .with_min_inner_size([900.0, 480.0])
             .with_title(lang.t("app.title"))
-            .with_icon(logo::icon_data()),
+            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../assets/img/logo-app-256.png")).unwrap_or_default()),
         // Centrée, 560 pt de haut : la fenêtre reste au-dessus de la barre des tâches
         // sur un écran 1080p à 150 % (le centrage ignore la barre des tâches).
         centered: true,
