@@ -95,16 +95,36 @@ fn next_id(entries: &[LibraryEntry]) -> u64 {
     entries.iter().map(|e| e.id).max().unwrap_or(0) + 1
 }
 
-pub fn load_library() -> Vec<LibraryEntry> {
-    std::fs::read_to_string(library_path())
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default()
+/// Charge la bibliothèque ; renvoie aussi les copies `.bak-<date>` créées si le fichier
+/// (ou une entrée) est illisible, pour prévenir l'utilisateur.
+pub fn load_library() -> (Vec<LibraryEntry>, Vec<std::path::PathBuf>) {
+    read_library(&library_path())
+}
+
+/// Lit la bibliothèque entrée par entrée : une entrée invalide n'enlève pas les autres, et le
+/// fichier d'origine est copié avant qu'une sauvegarde ne le remplace.
+pub fn read_library(path: &std::path::Path) -> (Vec<LibraryEntry>, Vec<std::path::PathBuf>) {
+    let Ok(text) = std::fs::read_to_string(path) else { return (Vec::new(), Vec::new()) };
+    let items = match serde_json::from_str::<Vec<serde_json::Value>>(&text) {
+        Ok(v) => v,
+        Err(_) => return (Vec::new(), crate::safe_io::backup_unreadable(path).into_iter().collect()),
+    };
+    let total = items.len();
+    let entries: Vec<LibraryEntry> = items
+        .into_iter()
+        .filter_map(|v| serde_json::from_value(v).ok())
+        .collect();
+    let backups = if entries.len() < total {
+        crate::safe_io::backup_unreadable(path).into_iter().collect()
+    } else {
+        Vec::new()
+    };
+    (entries, backups)
 }
 
 pub fn save_library(entries: &[LibraryEntry]) {
     if let Ok(json) = serde_json::to_string_pretty(entries) {
-        let _ = std::fs::write(library_path(), json);
+        let _ = crate::safe_io::write_atomic(&library_path(), json.as_bytes());
     }
 }
 
@@ -127,4 +147,49 @@ pub fn add_entry(
 pub fn remove_entry(entries: &mut Vec<LibraryEntry>, id: u64) {
     entries.retain(|e| e.id != id);
     save_library(entries);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bibliotheque_d_une_version_precedente_se_relit() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("library.json");
+        // Entrée sans le champ `template` (ajouté plus tard) : défaut attendu.
+        let e = LibraryEntry { id: 7, name: "Mon QR".into(), date: "2024-01-01  10:00".into(),
+            form: QrForm::default(), template: SavedTemplateState::default() };
+        let mut v = serde_json::to_value(vec![e]).unwrap();
+        v[0].as_object_mut().unwrap().remove("template");
+        std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        let (entries, backups) = read_library(&p);
+        assert!(backups.is_empty());
+        assert_eq!(entries.len(), 1);
+        assert_eq!((entries[0].id, entries[0].name.as_str()), (7, "Mon QR"));
+    }
+
+    #[test]
+    fn bibliotheque_illisible_est_copiee_avant_ecrasement() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("library.json");
+        std::fs::write(&p, "[{ corrompu").unwrap();
+        let (entries, backups) = read_library(&p);
+        assert!(entries.is_empty());
+        assert_eq!(backups.len(), 1);
+        assert_eq!(std::fs::read_to_string(&backups[0]).unwrap(), "[{ corrompu");
+    }
+
+    #[test]
+    fn une_entree_invalide_n_enleve_pas_les_autres() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("library.json");
+        let ok = serde_json::to_value(LibraryEntry { id: 1, name: "A".into(), date: String::new(),
+            form: QrForm::default(), template: SavedTemplateState::default() }).unwrap();
+        let v = serde_json::json!([ok, {"id": "pas un nombre"}]);
+        std::fs::write(&p, v.to_string()).unwrap();
+        let (entries, backups) = read_library(&p);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(backups.len(), 1);
+    }
 }

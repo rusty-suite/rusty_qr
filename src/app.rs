@@ -118,6 +118,8 @@ impl RustyQrApp {
         ui_kit::install(&cc.egui_ctx);
         let mut logo = Logo::new(LogoAnim::Loading);
         logo.play_launch(0.0);
+        let (profiles, profile_backups) = load_profiles(&lang);
+        let (library, library_backups) = load_library();
         let mut app = Self {
             tab: Tab::Creator,
             form: QrForm::default(),
@@ -125,11 +127,11 @@ impl RustyQrApp {
             qr_error: None,
             preview_texture: None,
             preview_dirty: true,
-            profiles: load_profiles(&lang),
+            profiles,
             selected_profile: 0,
             confirm_delete_profile: None,
             profiles_dirty: false,
-            library: load_library(),
+            library,
             loaded_library_id: None,
             show_save_dialog: false,
             save_name_input: String::new(),
@@ -174,6 +176,14 @@ impl RustyQrApp {
             args_rx,
         };
         app.apply_texts(&cc.egui_ctx);
+        // Fichier de données illisible : copie `.bak-<date>` conservée, l'utilisateur est prévenu.
+        let backups: Vec<String> = profile_backups.iter().chain(&library_backups)
+            .filter_map(|b| b.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .collect();
+        if !backups.is_empty() {
+            let text = app.lang.t("app.data_unreadable").replace("{files}", &backups.join(", "));
+            app.toasts.push(Tone::Warning, app.lang.t("app.data_unreadable_title"), text);
+        }
         if let Some(v) = rolled_back {
             let text = app.lang.tf("kit.update_restored_text", &[("version", &v)]);
             app.toasts.push(Tone::Warning, app.lang.t("kit.update_restored"), text);

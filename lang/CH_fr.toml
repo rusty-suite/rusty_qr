@@ -5,6 +5,8 @@ lang_name   = "Français (CH)"
 title       = "RustyQR - Générateur de codes QR"
 author      = "rusty-suite"
 description = "Générateur de codes QR multi-formats\navec profils de style et export vectoriel."
+data_unreadable_title = "Fichier de données illisible"
+data_unreadable = "Certaines données n'ont pas pu être lues et ont été conservées. Une copie est enregistrée : {files}"
 
 [nav]
 create        = "Créer QR"
