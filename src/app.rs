@@ -87,6 +87,10 @@ pub struct RustyQrApp {
     // ── Charte Rusty Suite (rusty_kit) ───────────────────────────────────────
     pub settings: Settings,
     pub logo: Logo,
+    /// Une opération de fond (export, téléchargement) était en cours à l'image précédente.
+    had_bg_task: bool,
+    /// Résultat cumulé des opérations de fond depuis le dernier démarrage du logo.
+    bg_outcome: BgOutcome,
     pub toasts: ui_kit::Toasts,
     pub zones: ui_kit::Zones,
     pub show_language: bool,
@@ -95,7 +99,9 @@ pub struct RustyQrApp {
     pub net_rx: Option<Receiver<bool>>,
     pub lang_rx: Option<Receiver<Result<usize, String>>>,
     pub update: Option<Release>,
-    pub update_rx: Option<Receiver<Result<Option<Release>, String>>>,
+    pub update_rx: Option<Receiver<UpdateStatus>>,
+    /// Vrai quand la vérification en cours vient du bouton « Vérifier maintenant » (résultat à afficher).
+    pub manual_check: bool,
     pub install_rx: Option<Receiver<Result<(), String>>>,
     pub args_rx: Receiver<Vec<String>>,
 }
@@ -161,6 +167,9 @@ impl RustyQrApp {
             lang_rx: None,
             update: None,
             update_rx: None,
+            had_bg_task: false,
+            bg_outcome: BgOutcome::default(),
+            manual_check: false,
             install_rx: None,
             args_rx,
         };
@@ -206,6 +215,7 @@ impl eframe::App for RustyQrApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.zones.begin_frame(ctx);
         self.poll_kit(ctx);
+        let now = ctx.input(|i| i.time);
 
         // ── Poll logo URL download ────────────────────────────────────────────
         if let Some(rx) = &self.logo_dl_rx {
@@ -217,11 +227,13 @@ impl eframe::App for RustyQrApp {
                         if let Some(profile) = self.profiles.get_mut(self.selected_profile) {
                             profile.logo_path = p.clone();
                         }
+                        self.bg_outcome.record(true);
                         self.logo_dl_status = Some((true, format!("{}", self.lang.tf("status.image_loaded", &[("path", &p)]))));
                         self.profiles_dirty = true;
                         self.mark_qr_dirty();
                     }
                     Err(e) => {
+                        self.bg_outcome.record(false);
                         self.logo_dl_status = Some((false, format!("{e}")));
                     }
                 }
@@ -268,6 +280,7 @@ impl eframe::App for RustyQrApp {
                         (false, msg)
                     }
                 });
+                self.bg_outcome.record(self.remote_fetch_status.as_ref().map_or(true, |s| s.0));
                 self.remote_fetch_rx = None;
             }
         }
@@ -311,6 +324,7 @@ impl eframe::App for RustyQrApp {
                     }
                     Err(e) => (false, format!("{}", self.lang.tf("status.download_error", &[("error", &e)]))),
                 });
+                self.bg_outcome.record(self.remote_fetch_status.as_ref().map_or(true, |s| s.0));
                 self.remote_svg_dl = None;
             }
         }
@@ -319,11 +333,28 @@ impl eframe::App for RustyQrApp {
         if let Some(rx) = &self.card_export_rx {
             if let Ok(result) = rx.try_recv() {
                 self.card_export_rx = None;
+                self.bg_outcome.record(result.is_ok());
                 self.card_export_status = Some(match result {
                     Ok(msg)  => (true,  msg),
                     Err(msg) => (false, msg),
                 });
             }
+        }
+
+        // ── Logo d'en-tête : jaune pendant les opérations de fond, puis vert / rouge ──
+        let has_bg_task = self.card_export_rx.is_some() || self.logo_dl_rx.is_some()
+            || self.remote_fetch_rx.is_some() || self.remote_svg_dl.is_some();
+        if has_bg_task && !self.had_bg_task {
+            self.logo.start(now);
+            self.bg_outcome = BgOutcome::default();
+        } else if !has_bg_task && self.had_bg_task {
+            // Statut final déduit du résultat des opérations, pas des messages affichés.
+            let ok = self.bg_outcome.take_ok();
+            self.logo.finish(ok, now);
+        }
+        self.had_bg_task = has_bg_task;
+        if has_bg_task {
+            ctx.request_repaint_after(std::time::Duration::from_millis(80));
         }
 
         // ── Template SVG preview (re-render when dirty) ──────────────────────
@@ -450,7 +481,7 @@ impl eframe::App for RustyQrApp {
 // ── Charte Rusty Suite : réglages, langues, réseau, mise à jour ─────────────
 
 use rusty_core::settings::CommonSettings;
-use rusty_core::update::{self, Release};
+use rusty_core::update::{self, Release, UpdateStatus};
 use rusty_ui as ui_kit;
 use rusty_ui::rusty_logo::{Logo, LogoAnim};
 use rusty_ui::Tone;
@@ -513,12 +544,7 @@ impl RustyQrApp {
                 });
                 self.lang_rx = Some(rx);
                 if self.settings.common.check_updates {
-                    let (tx, rx) = mpsc::channel();
-                    std::thread::spawn(move || {
-                        let id = crate::workdir::APP_ID;
-                        let _ = tx.send(update::check(id, id, VERSION, &user_agent()).map_err(|e| e.to_string()));
-                    });
-                    self.update_rx = Some(rx);
+                    self.start_update_check(false);
                 }
             }
         }
@@ -530,9 +556,30 @@ impl RustyQrApp {
         }
         if let Some(result) = self.update_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
             self.update_rx = None;
+            let manual = std::mem::take(&mut self.manual_check);
             match result {
-                Ok(release) => self.update = release,
-                Err(e) => log::warn!("Vérification des mises à jour impossible : {e}"),
+                UpdateStatus::Available(release) => {
+                    self.update = Some(release);
+                    // Vérification manuelle : ouvre directement le flux d'installation existant.
+                    if manual {
+                        self.show_update = true;
+                    }
+                }
+                UpdateStatus::UpToDate => {
+                    if manual {
+                        self.toasts.push(Tone::Success, self.lang.t("kit.update_up_to_date"), "");
+                    }
+                }
+                // Message discret, jamais bloquant (charte 09).
+                UpdateStatus::RateLimited => {
+                    self.toasts.push(Tone::Warning, self.lang.t("kit.update_rate_limited"), "");
+                }
+                UpdateStatus::Failed(e) => {
+                    log::warn!("Vérification des mises à jour impossible : {e}");
+                    if manual {
+                        self.toasts.push(Tone::Error, self.lang.t("kit.update_failed"), e);
+                    }
+                }
             }
         }
         if let Some(result) = self.install_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
@@ -575,13 +622,21 @@ impl RustyQrApp {
         let (about_label, title) = (lang.t("kit.about"), lang.t("kit.settings"));
         let mut changed = false;
         let mut open_about = false;
+        let check_now_label = lang.t("kit.update_check_now");
+        let checking = self.update_rx.is_some();
+        let mut check_now = false;
         ui_kit::dialog(ctx, "settings", ui_kit::icons::GEAR, &title, &mut self.show_settings, |ui| {
             changed = ui_kit::update_toggle_row(ui, &mut self.settings.common.check_updates, &label, &help, &on, &off);
+            // Vérification manuelle : ignore le délai de 24 h.
+            check_now = ui.add_enabled_ui(!checking, |ui| ui_kit::button(ui, &check_now_label, ui_kit::ButtonKind::Secondary).clicked()).inner;
             ui.add_space(8.0);
             open_about = ui_kit::button(ui, &about_label, ui_kit::ButtonKind::Secondary).clicked();
         }, |_| {});
         if changed {
             self.save_settings();
+        }
+        if check_now {
+            self.start_update_check(true);
         }
         if open_about {
             self.show_about = true;
@@ -594,6 +649,27 @@ impl RustyQrApp {
                 self.start_install();
             }
         }
+    }
+
+    /// Lance la vérification en tâche de fond : automatique (au plus une fois par 24 h) ou manuelle
+    /// (ignore ce délai). Sans effet si une vérification est déjà en cours.
+    fn start_update_check(&mut self, manual: bool) {
+        if self.update_rx.is_some() {
+            return;
+        }
+        self.manual_check = manual;
+        let (dir, ua) = (self.work_dir.clone(), user_agent());
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let id = crate::workdir::APP_ID;
+            let status = if manual {
+                update::check_now(&dir, id, id, VERSION, &ua)
+            } else {
+                update::check_throttled(&dir, id, id, VERSION, &ua)
+            };
+            let _ = tx.send(status);
+        });
+        self.update_rx = Some(rx);
     }
 
     fn start_install(&mut self) {
@@ -609,5 +685,48 @@ impl RustyQrApp {
             let _ = tx.send(r);
         });
         self.install_rx = Some(rx);
+    }
+}
+
+/// Résultat cumulé des opérations de fond : un seul échec suffit à rendre le logo rouge.
+/// Logique pure, indépendante des messages affichés (une même erreur répétée compte à chaque fois).
+#[derive(Debug, Default, Clone, Copy)]
+pub struct BgOutcome {
+    failed: bool,
+}
+
+impl BgOutcome {
+    pub fn record(&mut self, ok: bool) {
+        self.failed |= !ok;
+    }
+
+    /// Statut final (vrai = vert) ; remet le compteur à zéro.
+    pub fn take_ok(&mut self) -> bool {
+        let ok = !self.failed;
+        *self = Self::default();
+        ok
+    }
+}
+
+#[cfg(test)]
+mod bg_outcome_tests {
+    use super::BgOutcome;
+
+    #[test]
+    fn ok_by_default_and_when_all_succeed() {
+        let mut o = BgOutcome::default();
+        o.record(true);
+        assert!(o.take_ok());
+    }
+
+    #[test]
+    fn one_failure_makes_it_fail_even_if_repeated_and_resets() {
+        let mut o = BgOutcome::default();
+        o.record(false);
+        o.record(true);
+        assert!(!o.take_ok());
+        o.record(false); // même erreur qu'avant : doit rester rouge
+        assert!(!o.take_ok());
+        assert!(o.take_ok());
     }
 }
