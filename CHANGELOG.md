@@ -8,6 +8,8 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+## [0.7.0] - 2026-12-02
+
 ### Corrigé
 - QR Wi-Fi : un nom de réseau ou un mot de passe contenant « ; », « : », « , », « \ » ou « " » est maintenant protégé ; auparavant le téléphone lisait un mot de passe faux.
 - QR e-mail : l'objet et le message sont encodés (RFC 3986) ; un « & » ou un « ? » ne coupe plus le message, les accents passent.
