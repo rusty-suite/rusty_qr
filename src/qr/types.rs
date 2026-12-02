@@ -174,7 +174,7 @@ impl QrForm {
                     WifiSecurity::None => "nopass",
                 };
                 let hidden = if self.wifi_hidden { "true" } else { "false" };
-                format!("WIFI:T:{};S:{};P:{};H:{};;", sec, self.wifi_ssid, self.wifi_password, hidden)
+                format!("WIFI:T:{};S:{};P:{};H:{};;", sec, field_escape(&self.wifi_ssid), field_escape(&self.wifi_password), hidden)
             }
 
             QrContentType::Sms => {
@@ -202,22 +202,22 @@ impl QrForm {
 
             QrContentType::Vcard => {
                 let mut v = String::from("BEGIN:VCARD\nVERSION:3.0\n");
-                if !self.vcard_name.is_empty()    { v.push_str(&format!("FN:{}\n", self.vcard_name)); }
-                if !self.vcard_org.is_empty()     { v.push_str(&format!("ORG:{}\n", self.vcard_org)); }
-                if !self.vcard_phone.is_empty()   { v.push_str(&format!("TEL:{}\n", self.vcard_phone)); }
-                if !self.vcard_email.is_empty()   { v.push_str(&format!("EMAIL:{}\n", self.vcard_email)); }
-                if !self.vcard_url.is_empty()     { v.push_str(&format!("URL:{}\n", self.vcard_url)); }
-                if !self.vcard_address.is_empty() { v.push_str(&format!("ADR:;;{};;;;;\n", self.vcard_address)); }
-                if !self.vcard_note.is_empty()    { v.push_str(&format!("NOTE:{}\n", self.vcard_note)); }
+                if !self.vcard_name.is_empty()    { v.push_str(&format!("FN:{}\n", vcard_escape(&self.vcard_name))); }
+                if !self.vcard_org.is_empty()     { v.push_str(&format!("ORG:{}\n", vcard_escape(&self.vcard_org))); }
+                if !self.vcard_phone.is_empty()   { v.push_str(&format!("TEL:{}\n", vcard_escape(&self.vcard_phone))); }
+                if !self.vcard_email.is_empty()   { v.push_str(&format!("EMAIL:{}\n", vcard_escape(&self.vcard_email))); }
+                if !self.vcard_url.is_empty()     { v.push_str(&format!("URL:{}\n", vcard_escape(&self.vcard_url))); }
+                if !self.vcard_address.is_empty() { v.push_str(&format!("ADR:;;{};;;;;\n", vcard_escape(&self.vcard_address))); }
+                if !self.vcard_note.is_empty()    { v.push_str(&format!("NOTE:{}\n", vcard_escape(&self.vcard_note))); }
                 v.push_str("END:VCARD");
                 v
             }
 
             QrContentType::Mecard => {
-                let mut m = format!("MECARD:N:{};", self.mecard_name);
-                if !self.mecard_phone.is_empty() { m.push_str(&format!("TEL:{};", self.mecard_phone)); }
-                if !self.mecard_email.is_empty() { m.push_str(&format!("EMAIL:{};", self.mecard_email)); }
-                if !self.mecard_url.is_empty()   { m.push_str(&format!("URL:{};", self.mecard_url)); }
+                let mut m = format!("MECARD:N:{};", field_escape(&self.mecard_name));
+                if !self.mecard_phone.is_empty() { m.push_str(&format!("TEL:{};", field_escape(&self.mecard_phone))); }
+                if !self.mecard_email.is_empty() { m.push_str(&format!("EMAIL:{};", field_escape(&self.mecard_email))); }
+                if !self.mecard_url.is_empty()   { m.push_str(&format!("URL:{};", field_escape(&self.mecard_url))); }
                 m.push(';');
                 m
             }
@@ -266,12 +266,86 @@ impl QrForm {
     }
 }
 
+/// Encodage « pourcent » (RFC 3986) des paramètres d'un lien mailto : tout sauf les
+/// caractères non réservés. Sinon un « & » ou un « ? » dans l'objet coupe le message.
 fn urlencoded(s: &str) -> String {
-    s.chars().flat_map(|c| {
-        match c {
-            ' '  => "%20".chars().collect::<Vec<_>>(),
-            '\n' => "%0A".chars().collect::<Vec<_>>(),
-            _ => vec![c],
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
         }
-    }).collect()
+    }
+    out
+}
+
+/// Échappement des champs Wi-Fi et MECARD : « \ ; , : " » précédés d'une barre oblique
+/// inverse. Sinon un mot de passe contenant « ; » serait coupé et le téléphone lirait un
+/// autre mot de passe.
+fn field_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if matches!(c, '\\' | ';' | ',' | ':' | '"') {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Échappement d'une valeur vCard 3.0 (RFC 2426) : « \ ; , » et fins de ligne.
+fn vcard_escape(s: &str) -> String {
+    s.replace('\\', "\\\\").replace(';', "\\;").replace(',', "\\,").replace("\r\n", "\\n").replace('\n', "\\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn form(t: QrContentType) -> QrForm {
+        QrForm { content_type: t, ..QrForm::default() }
+    }
+
+    #[test]
+    fn wifi_fields_are_escaped() {
+        let f = QrForm { wifi_ssid: "Café;Net".into(), wifi_password: "a;b:c\\d\"".into(), wifi_hidden: true, ..form(QrContentType::Wifi) };
+        assert_eq!(f.to_qr_string(), "WIFI:T:WPA;S:Café\\;Net;P:a\\;b\\:c\\\\d\\\";H:true;;");
+        let open = QrForm { wifi_security: WifiSecurity::None, wifi_ssid: "Invités".into(), ..form(QrContentType::Wifi) };
+        assert_eq!(open.to_qr_string(), "WIFI:T:nopass;S:Invités;P:;H:false;;");
+    }
+
+    #[test]
+    fn mailto_parameters_are_percent_encoded() {
+        let f = QrForm { email_to: "info@exemple.ch".into(), email_subject: "Prix & délai ?".into(), email_body: "Ligne 1\nLigne 2".into(), ..form(QrContentType::Email) };
+        assert_eq!(f.to_qr_string(), "mailto:info@exemple.ch?subject=Prix%20%26%20d%C3%A9lai%20%3F&body=Ligne%201%0ALigne%202");
+        assert_eq!(QrForm { email_to: "a@b.ch".into(), ..form(QrContentType::Email) }.to_qr_string(), "mailto:a@b.ch");
+    }
+
+    #[test]
+    fn vcard_and_mecard_values_are_escaped() {
+        let v = QrForm { vcard_name: "Dupont; Jean".into(), vcard_note: "deux\nlignes, ok".into(), ..form(QrContentType::Vcard) };
+        let s = v.to_qr_string();
+        assert!(s.starts_with("BEGIN:VCARD\nVERSION:3.0\nFN:Dupont\\; Jean\n"), "{s}");
+        assert!(s.contains("NOTE:deux\\nlignes\\, ok\n") && s.ends_with("END:VCARD"));
+        let m = QrForm { mecard_name: "Müller, Anna".into(), mecard_phone: "+41 21 000 00 00".into(), ..form(QrContentType::Mecard) };
+        assert_eq!(m.to_qr_string(), "MECARD:N:Müller\\, Anna;TEL:+41 21 000 00 00;;");
+    }
+
+    #[test]
+    fn simple_types() {
+        assert_eq!(QrForm { tel_number: "+41210000000".into(), ..form(QrContentType::Tel) }.to_qr_string(), "tel:+41210000000");
+        assert_eq!(QrForm { sms_number: "079".into(), sms_message: "Salut".into(), ..form(QrContentType::Sms) }.to_qr_string(), "SMSTO:079:Salut");
+        assert_eq!(QrForm { geo_lat: "46.5".into(), geo_lon: "6.6".into(), ..form(QrContentType::Geo) }.to_qr_string(), "geo:46.5,6.6");
+        assert_eq!(QrForm { geo_lat: "46.5".into(), geo_lon: "6.6".into(), geo_alt: "372".into(), ..form(QrContentType::Geo) }.to_qr_string(), "geo:46.5,6.6,372");
+        assert!(QrForm { gs1_data: "0109506000134352".into(), ..form(QrContentType::Gs1) }.to_qr_string().starts_with('\x1d'));
+    }
+
+    #[test]
+    fn name_hint_never_contains_the_wifi_password() {
+        let lang = crate::lang::load(&std::env::temp_dir().join("rusty_qr_hint_test"), "EN_en");
+        let f = QrForm { wifi_ssid: "Maison".into(), wifi_password: "secret123".into(), ..form(QrContentType::Wifi) };
+        let hint = f.display_name_hint(&lang);
+        assert!(hint.contains("Maison") && !hint.contains("secret123"));
+    }
 }

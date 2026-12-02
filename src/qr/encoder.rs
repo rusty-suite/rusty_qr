@@ -60,3 +60,49 @@ fn encode_micro(form: &QrForm) -> Result<QrMatrix, EncoderError> {
     super::micro_qr::encode(data.as_bytes())
         .map_err(|e| EncoderError::MicroTooLong(e.0))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::qr::types::QrContentType;
+
+    fn text(t: &str, micro: bool) -> QrForm {
+        QrForm { content_type: QrContentType::Text, text: t.into(), use_micro_qr: micro, ..QrForm::default() }
+    }
+
+    /// Motif de repérage 7 × 7 en haut à gauche : bord sombre, anneau clair, centre sombre.
+    fn has_finder(m: &QrMatrix) -> bool {
+        (0..7).all(|i| m[0][i] && m[6][i] && m[i][0] && m[i][6]) && !m[1][1] && m[3][3]
+    }
+
+    #[test]
+    fn standard_code_is_square_with_finder_pattern() {
+        let m = encode(&text("https://rusty-suite.com", false)).unwrap();
+        assert!(m.len() >= 21 && m.iter().all(|row| row.len() == m.len()));
+        assert!(has_finder(&m));
+        // Même contenu, même code (aucun aléa).
+        assert_eq!(m, encode(&text("https://rusty-suite.com", false)).unwrap());
+    }
+
+    #[test]
+    fn empty_content_is_refused() {
+        assert!(matches!(encode(&text("", false)), Err(EncoderError::EmptyData)));
+        assert!(matches!(encode(&text("", true)), Err(EncoderError::EmptyData)));
+    }
+
+    #[test]
+    fn micro_qr_size_and_capacity() {
+        let m = encode(&text("ABC", true)).unwrap();
+        // Micro QR : 11, 13, 15 ou 17 modules de côté, un seul motif de repérage.
+        assert!([11, 13, 15, 17].contains(&m.len()) && has_finder(&m));
+        assert!(matches!(encode(&text(&"x".repeat(200), true)), Err(EncoderError::MicroTooLong(_))));
+    }
+
+    #[test]
+    fn svg_export_draws_the_modules() {
+        let m = encode(&text("test", false)).unwrap();
+        let svg = crate::export::svg::build_svg(&m, &crate::style::profile::StyleProfile::default());
+        assert!(svg.contains("<svg") && svg.trim_end().ends_with("</svg>"));
+        assert!(crate::export::svg::build_svg(&vec![], &crate::style::profile::StyleProfile::default()).is_empty());
+    }
+}
