@@ -8,6 +8,15 @@ et le projet respecte le [Versionnage sémantique](https://semver.org/lang/fr/) 
 
 ## [Non publié]
 
+### Corrigé
+- QR Wi-Fi : un nom de réseau ou un mot de passe contenant « ; », « : », « , », « \ » ou « " » est maintenant protégé ; auparavant le téléphone lisait un mot de passe faux.
+- QR e-mail : l'objet et le message sont encodés (RFC 3986) ; un « & » ou un « ? » ne coupe plus le message, les accents passent.
+- vCard et MECARD : les « ; » et « , » d'un nom, d'une adresse ou d'une note ne décalent plus les champs.
+
+### Modifié
+- Kit de la suite v0.9.0 : une mise à jour non signée par Rusty Suite est refusée.
+- Tests : 9 nouveaux tests (contenu de chaque type de QR, génération, Micro QR, export SVG).
+
 ## [0.6.4] - 2026-12-01
 
 ### Modifié
