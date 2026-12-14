@@ -3163,7 +3163,7 @@ dependencies = [
 
 [[package]]
 name = "rusty_qr"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "base64",
  "chrono",
